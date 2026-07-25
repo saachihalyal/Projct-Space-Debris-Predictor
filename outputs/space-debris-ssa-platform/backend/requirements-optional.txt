@@ -1,0 +1,5 @@
+# Optional heavyweight packages for advanced research-mode experiments.
+# The API runs without these packages.
+torch>=2.5.1
+poliastro>=0.17.0
+
