@@ -1109,6 +1109,107 @@ input[type="range"]::-moz-range-thumb {
 
 .topbar-meta {
   gap: 10px;
+  /* Keep the UTC timestamp + dataset status + refresh cluster pinned to the
+     right edge even when the search bar (`.global-search`) is removed. */
+  margin-left: auto;
+}
+
+/* ── Topbar status strip (fills the space left by the removed search bar) ── */
+.topbar {
+  gap: 14px;
+}
+
+.topbar-status {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-item {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border: 1px solid rgba(129, 225, 255, 0.14);
+  background: rgba(255, 255, 255, 0.035);
+  white-space: nowrap;
+}
+
+.status-item > svg {
+  color: var(--cyan);
+  flex: 0 0 auto;
+}
+
+.status-item em {
+  color: #94a3b8;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.status-item strong {
+  color: #ffffff;
+  font-size: 12px;
+}
+
+.status-item strong.ok {
+  color: var(--green);
+}
+
+.status-item strong.warn {
+  color: var(--gold);
+}
+
+.status-item strong.risk {
+  color: var(--orange);
+}
+
+.status-item.separator {
+  margin-left: 2px;
+  border-left: 1px solid rgba(129, 225, 255, 0.3);
+}
+
+/* Live "system" indicator with a soft pulsing dot */
+.status-item.live {
+  border-color: rgba(66, 245, 179, 0.26);
+  background: rgba(66, 245, 179, 0.06);
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 10px var(--green);
+  animation: live-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.72);
+  }
+}
+
+/* Shrink/hide status items on smaller screens so the topbar stays clean */
+@media (max-width: 720px) {
+  .topbar-status .status-item:nth-child(n + 3) {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar-status {
+    display: none;
+  }
 }
 
 .mono {

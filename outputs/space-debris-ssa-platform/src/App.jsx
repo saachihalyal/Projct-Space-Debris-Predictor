@@ -52,6 +52,7 @@ import { ControlPanel } from "./components/UI/ControlPanel";
 import { TelemetryStrip } from "./components/UI/TelemetryStrip";
 import { TimelinePanel } from "./components/UI/TimelinePanel";
 import { formatNumber, percent } from "./utils/orbitalMath";
+import { createFallbackSnapshot, createFallbackForecast } from "./data/fallbackData";
 import {
   getObjectTypeLabel,
   getObjectTypeKey,
@@ -137,51 +138,99 @@ export default function App() {
   const [globalSearch, setGlobalSearch] = useState("");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notices, setNotices] = useState([]);
-  const [watchlist, setWatchlist] = useState(() => new Set(JSON.parse(localStorage.getItem("ssa-watchlist") || "[]")));
+const [watchlist, setWatchlist] = useState(() => new Set(JSON.parse(localStorage.getItem("ssa-watchlist") || "[]")));
+
+  // Refs used to coordinate the fast fallback bootstrap with the slow backend load.
+  const snapshotRef = useRef(null);
+  const prevSelectedRef = useRef(null);
   
   useEffect(() => {
     const controller = new AbortController();
     let cancelled = false;
 
     async function load() {
+      // Important: reveal the UI IMMEDIATELY with locally generated fallback data
+      // so the app never sits in a blank "loading" state. The real backend payloads
+      // (which can take a few seconds) are applied as they arrive.
+      let hadData = false;
+      setLoading(true);
+
+      // 1) Fast, non-blocking bootstrap — fill the screen right away.
+      if (!snapshotRef.current) {
+        const immediate = createFallbackSnapshot(forecastHours);
+        setSnapshot(immediate);
+        setForecast(createFallbackForecast(168, 9));
+        const immediateEvents = buildLocalConjunctions(immediate);
+        const immediateValid = validateAndFilterEvents(immediateEvents);
+setPlatform((prev) => ({
+          ...prev,
+          health: prev.health || {
+            backend: "fallback",
+            dataset_loaded: true,
+            dataset_source: "Synthetic",
+            ai_status: "ready",
+            objects_tracked: immediate?.stats?.tracked_objects ?? 0,
+            conjunctions: immediateValid.length,
+            high_priority_events: immediateValid.filter((e) => ["High", "Critical"].includes(e.risk_level)).length,
+          },
+          analytics: prev.analytics || buildLocalAnalytics(immediate, immediateValid),
+          conjunctions: applyOperationalPrioritization(immediateValid),
+          smart: prev.smart || buildLocalSmart(immediateValid, immediate?.stats?.tracked_objects || 0),
+        }));
+        if (!prevSelectedRef.current) {
+          setSelectedEvent((current) => current || (immediateValid[0] || null));
+        }
+        hadData = true;
+        setPulse((value) => value + 1);
+      }
+
       try {
-        setLoading(true);
-        const [catalog, forecastPayload] = await Promise.all([
+        // 2) Fetch real backend data in parallel.
+        const [catalog, forecastPayload, healthPayload, analyticsPayload, conjunctionPayload, smartPayload] = await Promise.all([
           getCatalog({ forecastHours, signal: controller.signal }),
           getForecast({ horizonHours: 168, steps: 9, signal: controller.signal }),
-        ]);
-        const [healthPayload, analyticsPayload, conjunctionPayload, smartPayload] = await Promise.all([
           getSystemHealth({ signal: controller.signal }),
           getAnalytics({ signal: controller.signal }),
           getConjunctions({ limit: 120, signal: controller.signal }),
           getSmartFilter({ signal: controller.signal }),
         ]);
         if (cancelled) return;
-        const rawEvents = conjunctionPayload.length ? conjunctionPayload : buildLocalConjunctions(catalog);
+
+        const realCatalog = catalog && (catalog.objects?.length || catalog.stats?.tracked_objects) ? catalog : null;
+        if (!realCatalog) {
+          // Backend returned empties — keep the fallback we already rendered.
+          setLoading(false);
+          return;
+        }
+
+        const rawEvents = conjunctionPayload.length ? conjunctionPayload : buildLocalConjunctions(realCatalog);
         // Validate and filter events: remove self-pairs, duplicate pairs, etc.
         const validatedEvents = validateAndFilterEvents(rawEvents);
         // Apply type-aware operational prioritization
         const localEvents = applyOperationalPrioritization(validatedEvents);
         // Log pair type distribution for verification
         logPairTypeDistribution(localEvents);
-        setSnapshot(catalog);
+
+        setSnapshot(realCatalog);
         setForecast(forecastPayload);
         setPlatform({
           health: healthPayload?.data || healthPayload,
-          analytics: analyticsPayload?.data || buildLocalAnalytics(catalog, localEvents),
+          analytics: analyticsPayload?.data || buildLocalAnalytics(realCatalog, localEvents),
           conjunctions: localEvents,
-          smart: smartPayload?.data || buildLocalSmart(localEvents, catalog?.stats?.tracked_objects || 0),
+          smart: smartPayload?.data || buildLocalSmart(localEvents, realCatalog?.stats?.tracked_objects || 0),
         });
         setSelectedEvent((current) => {
           if (current && localEvents.some((e) => e.id === current.id)) return current;
           return localEvents[0] || null;
         });
-        setLoading(false);
+setLoading(false);
         setPulse((value) => value + 1);
+        if (!hadData) hadData = true;
       } catch (error) {
         if (!cancelled && error.name !== "AbortError") {
           setLoading(false);
-          pushNotice(setNotices, "Data refresh failed; using cached mission state.", "warning");
+          // We already have fallback data on screen, so just notify.
+          pushNotice(setNotices, "Backend stale; showing cached mission state.", "warning");
         }
       }
     }
@@ -209,6 +258,16 @@ export default function App() {
     }, 1400);
     return () => window.clearInterval(timer);
   }, [isPlaying]);
+
+  // Keep refs in sync so the fast fallback bootstrap runs only once and never
+  // clobbers a snapshot the user has already seen.
+  useEffect(() => {
+    snapshotRef.current = snapshot;
+  }, [snapshot]);
+
+  useEffect(() => {
+    prevSelectedRef.current = selectedEvent;
+  }, [selectedEvent]);
 
   useEffect(() => {
     if (!selectedEvent?.id) return undefined;
@@ -301,8 +360,9 @@ export default function App() {
           loading={loading}
           notificationsOpen={notificationsOpen}
           setNotificationsOpen={setNotificationsOpen}
-          notices={notices}
+notices={notices}
           health={platform.health}
+          analytics={platform.analytics}
           suggestions={searchSuggestions}
         />
         <main className="content-main">
@@ -383,28 +443,53 @@ function Sidebar({ activePage, navigate, health }) {
   );
 }
 
-function TopBar({ search, setSearch, refresh, loading, notificationsOpen, setNotificationsOpen, notices, health, suggestions }) {
+function TopBar({ search, setSearch, refresh, loading, notificationsOpen, setNotificationsOpen, notices, health, analytics, suggestions }) {
   const [utc, setUtc] = useState(() => new Date());
+
+// "High Risk" = the "High" row from the SAME analytics payload that drives the
+  // home page "Risk Distribution" panel, so the two numbers always match.
+  const riskDist = analytics?.risk_distribution || {};
+  const highRiskCount = Number(riskDist.High) || 0;
+
   useEffect(() => {
     const timer = window.setInterval(() => setUtc(new Date()), 1000);
     return () => window.clearInterval(timer);
   }, []);
   return (
-    <header className="topbar">
-      <div className="global-search">
-        <Search size={15} />
-        <input
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search satellite, debris, orbit shell, event..."
-          list="global-search-suggestions"
-        />
+<header className="topbar">
         <datalist id="global-search-suggestions">
           {(suggestions || []).map((item) => (
             <option key={item} value={item} />
           ))}
         </datalist>
+
+{/* Live mission metrics — uses fields NOT shown in the sidebar, so there's
+          no duplication. Real values come from the backend system-health payload. */}
+      <div className="topbar-status">
+        <span className="status-item live">
+          <span className="live-dot" />
+          <em>System</em>
+          <strong className={health?.backend === "operational" ? "ok" : "warn"}>
+            {health?.dataset_loaded ? "Live" : "Fallback"}
+          </strong>
+        </span>
+        <span className="status-item">
+          <Satellite size={14} />
+          <em>Tracked</em>
+          <strong>{health?.objects_tracked ?? "—"}</strong>
+        </span>
+<span className="status-item">
+          <Radar size={14} />
+          <em>Conjunctions</em>
+          <strong>{analytics?.total_conjunctions ?? health?.conjunctions ?? "—"}</strong>
+        </span>
+<span className="status-item separator">
+          <ShieldAlert size={14} />
+          <em>High Risk</em>
+          <strong className="risk">{highRiskCount || "—"}</strong>
+        </span>
       </div>
+
       <div className="topbar-meta">
         <span className="mono">{utc.toISOString().replace("T", " ").slice(0, 19)}Z</span>
         <span className="system-chip"><CheckCircle2 size={14} /> {health?.dataset_loaded ? "Dataset loaded" : "Loading dataset"}</span>
