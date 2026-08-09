@@ -14,6 +14,7 @@ from app.services.orbit import propagate_records
 from app.services.reports import conjunctions_csv, event_report_pdf, mission_report_pdf
 from app.services.risk import build_forecast, build_risk_cells
 from app.services.tle_provider import TleProvider
+from app.services.ai.conjunction_ml import model_health
 
 
 app = FastAPI(
@@ -72,16 +73,26 @@ async def build_event_context(limit: int = 850, forecast_hours: int = 24) -> tup
 @app.get("/api/health")
 async def health() -> dict:
     snapshot = await build_snapshot(limit=250, forecast_hours=0)
+    ml = model_health()
     return {
         "success": True,
         "status": "online",
         "backend_status": "operational",
-        "ai_status": "ready",
+        "ai_status": "ready" if ml.get("available") else "degraded",
         "database_status": "in-memory catalog cache",
         "dataset_loaded": bool(snapshot.objects),
         "dataset_source": snapshot.source,
         "objects_tracked": snapshot.stats.tracked_objects,
         "risk_cells": len(snapshot.risk_cells),
+        "ml_model": {
+            "available": ml.get("available", False),
+            "name": ml.get("model_name"),
+            "algorithm": ml.get("algorithm"),
+            "version": ml.get("version"),
+            "features": ml.get("features"),
+            "metrics": ml.get("metrics"),
+            "load_error": ml.get("load_error"),
+        },
         "version": app.version,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
@@ -103,6 +114,7 @@ async def forecast(horizon_hours: int = Query(168, ge=1, le=336), steps: int = Q
 async def system_health() -> dict:
     snapshot, events = await build_event_context(limit=650, forecast_hours=24)
     high_priority = sum(1 for event in events if event["risk_level"] in {"High", "Critical"})
+    ml = model_health()
     return {
         "success": True,
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -115,12 +127,32 @@ async def system_health() -> dict:
             "debris_objects": snapshot.stats.debris_objects,
             "conjunctions": len(events),
             "high_priority_events": high_priority,
-            "ai_status": "ready",
+            "ai_status": "ready" if ml.get("available") else "degraded",
+            "ml_model": {
+                "available": ml.get("available", False),
+                "name": ml.get("model_name"),
+                "algorithm": ml.get("algorithm"),
+                "version": ml.get("version"),
+                "features": ml.get("features", []),
+                "metrics": ml.get("metrics"),
+                "load_error": ml.get("load_error"),
+            },
             "gpu_status": "browser WebGL",
             "database_status": "development SQLite-ready cache layer",
             "version": app.version,
         },
         "message": "System health generated successfully.",
+    }
+
+
+@app.get("/api/ml/status")
+async def ml_status() -> dict:
+    ml = model_health()
+    return {
+        "success": True,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "data": ml,
+        "message": "ML model status returned successfully.",
     }
 
 

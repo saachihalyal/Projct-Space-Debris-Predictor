@@ -1847,6 +1847,80 @@ input[type="range"]::-moz-range-thumb {
   text-align: right;
 }
 
+/* ── ML Assessment (Collision page) ── */
+.ml-assessment {
+  display: grid;
+  gap: 12px;
+}
+
+.ml-assessment .ml-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid rgba(139, 92, 246, 0.28);
+  background:
+    radial-gradient(420px 120px at 15% 0%, rgba(139, 92, 246, 0.16), rgba(139, 92, 246, 0) 55%),
+    rgba(255, 255, 255, 0.04);
+}
+
+.ml-assessment .ml-head strong {
+  font-size: 15px;
+}
+
+.ml-assessment .ml-head span:last-child {
+  margin-left: auto;
+  color: #a78bfa;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+/* ── ML Model card (Smart Filter page) ── */
+.ml-model-card {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid rgba(139, 92, 246, 0.22);
+  background:
+    radial-gradient(420px 120px at 15% 0%, rgba(139, 92, 246, 0.14), rgba(139, 92, 246, 0) 55%),
+    rgba(255, 255, 255, 0.04);
+}
+
+.ml-model-card .model-status {
+  width: fit-content;
+  padding: 3px 9px;
+  font-size: 10px;
+  font-weight: 850;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.ml-model-card .model-status.available {
+  color: #22c55e;
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(34, 197, 94, 0.3);
+}
+
+.ml-model-card .model-status.degraded {
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.ml-model-card strong {
+  font-size: 15px;
+}
+
+.ml-model-card small {
+  color: #94a3b8;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .object-pair {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }

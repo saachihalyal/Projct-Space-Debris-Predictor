@@ -97,8 +97,76 @@ Main services:
 - `tle_provider.py`: Fetches and caches CelesTrak TLE records, with offline fallback records.
 - `orbit.py`: Propagates TLE records using SGP4 and computes altitude, velocity, inclination, RAAN, orbit band, debris density, collision pressure, and visual orbit parameters.
 - `risk.py`: Builds orbital risk cells and forecast frames from propagated objects.
-- `conjunction.py`: Screens candidate conjunctions, computes Foster-style 2D probability, ranks Smart Filter priority, explains risk contributors, and optimizes avoidance maneuver recommendations.
+- `conjunction.py`: Screens candidate conjunctions, computes Foster-style 2D probability, ranks Smart Filter priority, and enriches each event with the trained ML classifier.
 - `reports.py`: Generates mission/event PDF bytes and conjunction CSV exports.
+
+## AI / ML Methodology
+
+ORION adds a genuinely trained machine-learning layer for **conjunction-risk
+classification and prioritisation**. It does **not** replace the physics.
+
+### What AI model do we use?
+
+> We use a supervised **HistGradientBoostingClassifier** (scikit-learn) for
+> conjunction-risk prioritisation.
+
+### What dataset do we use?
+
+The **ESA Advanced Concepts Team / Space Debris Office Collision Avoidance
+Challenge** dataset (https://kelvins.esa.int/collision-avoidance-challenge/data/),
+publicly released for ML research. It contains real conjunction-event features
+and a `risk` = log10(Pc) collision-risk target.
+
+### Was the model trained?
+
+Yes. Trained offline via `backend/ml/train_model.py` on the event-grouped
+prepared data. The trained artifact is `backend/models/risk_classifier.joblib`
+(version 1.0.0).
+
+### What features are used?
+
+Shared schema in `backend/ml/FEATURE_SCHEMA.py` (used by training AND
+production inference):
+
+```
+miss_distance_m, relative_velocity_km_s, sigma_radial_m, sigma_intrack_m,
+sigma_crosstrack_m, semi_major_axis_km, inclination_deg, time_to_tca_hours
+```
+
+### What is the target?
+
+A 3-class risk-prioritisation target derived from ESA log10(Pc):
+High (Pc ≥ 1e-4), Medium (1e-6 ≤ Pc < 1e-4), Low (Pc < 1e-6).
+
+### What does physics do?
+
+SGP4 propagation, conjunction screening, relative geometry, covariance, and
+Foster 2D probability remain the scientific foundation.
+
+### What does AI do?
+
+The ML classifier adds an independent risk classification, a confidence, and
+top contributing features (permutation importance) as an additional
+intelligence layer and to rank the Smart Filter.
+
+### Is AI replacing physics?
+
+No. Physics values are preserved. ML is an assistive layer for
+prioritisation and explainability.
+
+### Is the model explainable?
+
+Yes — via **permutation importance** computed on the validation set
+(no fabricated importances, no heavy SHAP dependency).
+
+### Data source honesty
+
+When the backend runs on **synthetic fallback** data, the ML layer is flagged
+as degraded and the UI states that the trained model is not applied to
+synthetic events. Real CelesTrak data uses the live ML model.
+
+The ML pipeline code lives under `backend/ml/`. The production AI service
+lives under `backend/app/services/ai/`.
 
 ## API Endpoints
 

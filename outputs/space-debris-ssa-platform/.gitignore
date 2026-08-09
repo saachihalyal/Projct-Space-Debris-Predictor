@@ -6,4 +6,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .env
-
+# ML datasets and generated training data
+backend/ml/d/
+backend/ml/processed/train.csv
+backend/ml/processed/valid.csv
+# Local VS Code settings
+.vscode/

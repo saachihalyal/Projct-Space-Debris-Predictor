@@ -1,53 +1,64 @@
-# Show in Globe — Correct Implementation
+# TODO — Genuine ML Layer for SSA Platform
 
-## Root Cause Analysis
-1. SelectedBeacon has its OWN elapsedRef (starts at 0 on mount), while InstancedMesh uses SatelliteField's elapsedRef (accumulated since mount) → positions diverge
-2. CameraFocusController calculates position with elapsedSeconds=0 via orbitPositionTo, while instances use elapsedRef.current → camera looks at wrong place
-3. OrbitControls.target not updated → camera fights controls
-4. Hardcoded 3.5 offset regardless of orbital radius → wrong zoom for LEO vs GEO
-5. Filtered objects invisible even when selected
+## Objective
+Add a genuine, scientifically defensible machine-learning layer (HistGradientBoostingClassifier) to the existing
+physics-based SSA platform. The ML layer performs conjunction-risk classification/prioritization on top of the
+existing SGP4 + Foster 2D Pc physics engine. It does NOT replace physics.
 
-## Architecture
-Create ONE canonical position written by SatelliteField every frame, read by SelectedBeacon and CameraFocusController.
+## Status Legend
+- [ ] Not started
+- [x] Done/completed
 
-```
-SatelliteField.useFrame
-  → elapsedRef.current += delta
-  → compute selectedObjectWorldPosition with SAME elapsedRef.current
-  → write to shared mutable Vector3
-        ↓
-        ├── SelectedBeacon reads position (no own calculation)
-        ├── CameraFocusController reads position (updates camera + controls.target)
-```
+## Phase 0 — Pre-training analysis (REQUIRED before training)
+- [x] Audit existing repo (risk.py, conjunction.py, orbit.py, tle_provider.py, main.py, models.py, requirements, frontend)
+- [x] Confirm NO genuine ML exists (risk.py weights are heuristic, not trained)
+- [x] Verify ESA Collision Avoidance dataset availability + download
+- [x] Inspect ESA dataset structure (162,634 rows, 13,154 events, 103 cols, `risk` = log10 Pc)
+- [ ] Compute target class distribution (Pc = 10^risk, map to classes)
+- [ ] Check class imbalance; decide handling without touching test set
+- [ ] Verify all 8 proposed features are computable in production; document units/frames
+- [ ] Identify/remove leakage-prone columns
+- [ ] Confirm event-grouped split (no event_id overlap)
 
-## Steps
+## Phase 1 — ML pipeline (backend/ml/)
+- [ ] Create FEATURE_SCHEMA.py (shared schema, FEATURE_SCHEMA list)
+- [ ] Create prepare_dataset.py (download/validate/extract/group-split)
+- [ ] Create train_model.py (train HGB, save joblib + metadata)
+- [ ] Create evaluate_model.py (metrics, confusion matrix, high/critical recall, save model_metrics.json)
+- [ ] datasets/README.md (provenance, licensing)
+- [ ] .gitignore entries for large CSV + model artifact
 
-- [x] Step 1: Create `src/components/Scene/positionSharing.js` — shared mutable Vector3
-- [x] Step 2: Modify `src/components/Scene/SatelliteField.jsx`
-  - Import shared position
-  - Force selected object into visible list (bypass filters)
-  - In useFrame, write selected object's canonical position BEFORE instance updates
-  - Fix SelectedBeacon to read from shared position instead of own calculation
-  - Enhance selected object visual prominence (bigger scale, brighter glow)
-- [x] Step 3: Modify `src/components/Scene/SSAScene.jsx`
-  - Import shared position
-  - Rewrite CameraFocusController:
-    - Read from selectedObjectWorldPosition
-    - Update both camera.position and controls.target in sync
-    - Dynamic focus distance based on orbital radius
-    - Temporarily disable autoRotate during animation
-    - Smooth interpolation for both camera and controls
-- [x] Step 4: Fix App.jsx VisualizationPage — persist localEventId so download report button works after pendingEventId is cleared
-- [ ] Step 5: Test — verify ring centered on satellite, camera focuses, controls work
-- [ ] Step 6: Performance check — no per-frame state updates, no duplicate calculations
+## Phase 2 — Backend integration (backend/app/)
+- [ ] requirements.txt add scikit-learn, joblib
+- [ ] services/ai/__init__.py
+- [ ] services/ai/feature_engineering.py (production feature computation)
+- [ ] services/ai/model_service.py (lazy load, inference, degraded-state)
+- [ ] services/ai/explainability.py (feature importance / top contributors)
+- [ ] conjunction.py: add ML inference per event (ml_risk_class, ml_confidence, class_probabilities, ml_top_features, ml_explanation)
+- [ ] conjunction.py: Smart Filter uses ML output
+- [ ] Risk.py: keep physics intact; add ML status plumbing only
+- [ ] main.py: model status endpoint + expose ML fields
 
-# ✅ Maneuver Page Fix — Local Fallback Optimizer
+## Phase 3 — Frontend (src/)
+- [ ] ssaClient.js passthrough new ML fields
+- [ ] App.jsx: Smart AI Filter — show model name, ML risk, confidence, physics risk, top ML features, model version
+- [ ] App.jsx: Collision Analysis — Physics Assessment vs ML Assessment panels
+- [ ] Handle degraded (model unavailable) state clearly
 
-## Problem
-Maneuver page showed `"..."` placeholders when backend was offline because `getManeuver(LOCAL-X)` fails → returns `null` → ManeuverPage shows empty state.
+## Phase 4 — Testing
+- [ ] backend/tests/test_ml.py (feature extraction, preprocessing, model loading, prediction, invalid input, metadata, explainability)
+- [ ] Integration tests (conjunction -> features -> inference -> FastAPI response)
+- [ ] Regression: SGP4, Foster Pc, conjunction, reports continue to work
+- [ ] Run backend import test, backend tests, ML training/eval test, API smoke tests
 
-## Fix
-- [x] Added `computeLocalManeuver(event)` function with full local Foster 2D Pc calculator and iterative delta-V search
-- [x] Updated maneuver `useEffect` to fall back to local computation when backend API is unavailable
-- [x] Mirrors backend `optimize_maneuver()` logic exactly (same numerical integration, search parameters, fuel calculation)
+## Phase 5 — Documentation
+- [ ] README.md AI/ML methodology section
+- [ ] IMPLEMENTATION_PROGRESS.md detailed record
+- [ ] Final report (files created/modified, deps, model, dataset, samples, metrics, limitations)
 
+## Phase 6 — Verification
+- [ ] frontend build
+- [ ] backend import test
+- [ ] backend tests
+- [ ] ML training/evaluation test
+- [ ] API smoke tests

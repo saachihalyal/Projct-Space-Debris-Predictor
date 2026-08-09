@@ -678,13 +678,17 @@ function VisualizationPage(props) {
 function SmartFilterPage({ snapshot, smartSnapshot, platform, selectEvent, navigate }) {
   const smart = platform.smart || {};
   const raw = smart.raw_events || platform.conjunctions.length;
+  const ml = smart.ml || {};
+  const mlModel = ml.model_available
+    ? { name: "HistGradientBoosting", status: "available" }
+    : { name: "unavailable", status: "degraded" };
   const after = smart.after_filter || platform.conjunctions.filter((event) => ["High", "Critical", "Medium"].includes(event.risk_level)).length;
   return (
     <div className="page-stack">
       <PageHeader
         eyebrow="Flagship Feature"
         title="Smart AI Filter"
-        text="Compare the raw orbital scene with the watchlist-only view produced by probability, covariance, confidence, and priority scoring."
+        text="Compare the raw orbital scene with the watchlist-only view produced by physics (Foster Pc, covariance) and the trained ML classifier."
         action={<button className="primary-action" type="button" onClick={() => navigate("collision")}>Review Events</button>}
       />
       <section className="before-after-grid">
@@ -700,8 +704,18 @@ function SmartFilterPage({ snapshot, smartSnapshot, platform, selectEvent, navig
         <Panel title="Smart Filter Pipeline" icon={Cpu}>
           <Pipeline stages={smart.pipeline_stages || []} />
         </Panel>
-        <Panel title="AI Confidence" icon={ShieldCheck}>
-          <div className="confidence-readout">{Math.round(smart.avg_confidence_pct || 0)}%</div>
+        <Panel title="ML Model" icon={ShieldCheck}>
+          <div className="ml-model-card">
+            <span className={`model-status ${mlModel.status}`}>{mlModel.status}</span>
+            <strong>SA Collision Risk Classifier</strong>
+            <small>Algorithm: {mlModel.name}</small>
+            {ml.events_scored_by_ml ? (
+              <small>Events scored by ML: {ml.events_scored_by_ml} | High: {ml.high_risk_ml}</small>
+            ) : (
+              <small className="muted">ML model not applied to this dataset.</small>
+            )}
+          </div>
+          <div className="confidence-readout">{Math.round(smart.avg_ml_confidence_pct || smart.avg_confidence_pct || 0)}%</div>
           <BarList data={smart.by_class || {}} total={raw || 1} />
         </Panel>
       </section>
@@ -745,21 +759,37 @@ function CollisionPage({ event, events, selectEvent, toggleWatchlist, watchlist,
             <strong>Priority {event.priority_score}/100</strong>
             <span>{event.suggested_action}</span>
           </div>
-          <MetricRow
+<MetricRow
             metrics={[
               ["Foster 2D Pc", event.pc_scientific],
               ["Miss Distance", `${formatNumber(event.miss_distance_m, 1)} m`],
               ["Relative Velocity", `${event.relative_velocity_km_s} km/s`],
-              ["AI Confidence", `${event.ai_confidence}%`],
+              ["ML Risk", event.ml_risk_class || "—"],
+              ["ML Confidence", `${event.ml_confidence ?? "—"}%`],
             ]}
           />
           <section className="split-grid">
-            <Panel title="Encounter Plane" icon={Target}>
+            <Panel title="Physics Assessment" icon={Target}>
+              <p className="briefing-text">{event.ai_explanation}</p>
               <CovarianceView covariance={event.covariance} />
             </Panel>
-            <Panel title="AI Explanation" icon={Cpu}>
-              <p className="briefing-text">{event.ai_explanation}</p>
-              <FactorList factors={event.ai_contributors} />
+            <Panel title="ML Assessment" icon={Cpu}>
+              <div className="ml-assessment">
+                <div className="ml-head">
+                  <RiskBadge risk={event.ml_risk_class || event.risk_level} />
+                  <strong>{event.ml_risk_class || "Unavailable"} risk</strong>
+                  <span>Confidence {Math.round(event.ml_confidence ?? 0)}%</span>
+                </div>
+                {event.ml_degraded_reason ? (
+                  <p className="muted">ML unavailable: {event.ml_degraded_reason}</p>
+                ) : (
+                  <>
+                    <p className="briefing-text">{event.ai_explanation}</p>
+                    <FactorList factors={event.ml_top_features} />
+                    <small className="muted">Permutation importance from the trained {event.ml_model_info?.algorithm || "classifier"} model (v{event.ml_model_info?.version || "?"}).</small>
+                  </>
+                )}
+              </div>
             </Panel>
           </section>
           <section className="split-grid">
@@ -2019,11 +2049,15 @@ function buildLocalConjunctions(snapshot) {
       ai_class: risk === "High" ? "HIGH" : "WATCHLIST",
       ai_confidence: 82,
       priority_score: risk === "High" ? 84 : 58,
-      suggested_action: risk === "High" ? "Schedule conjunction review." : "Add to watchlist.",
+suggested_action: risk === "High" ? "Schedule conjunction review." : "Add to watchlist.",
       covariance: { radial_m: 80, intrack_m: 320, crosstrack_m: 130 },
       features: { inclination_difference_deg: Math.abs(a.inclination_deg - b.inclination_deg) },
       ai_contributors: [{ feature: "collision_probability", contribution_pct: 38 }, { feature: "miss_distance", contribution_pct: 31 }],
       ai_explanation: `Fallback ${pairType} conjunction derived from propagated risk score, debris density, and orbit geometry.`,
+      ml_status: "degraded",
+      ml_risk_class: risk,
+      ml_confidence: 82,
+      ml_degraded_reason: "Fallback/demo data; trained ML model not applied to synthetic events.",
     });
   }
   console.info(`[SSA Identity] Generated ${validCount} valid events (${events.length - validCount} rejected for identity issues)`);

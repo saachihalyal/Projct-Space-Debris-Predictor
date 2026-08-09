@@ -1,0 +1,43 @@
+{
+  "model_name": "SSA Conjunction Risk Classifier",
+  "algorithm": "HistGradientBoostingClassifier (scikit-learn)",
+  "version": "1.0.0",
+  "trained_at": "2026-08-09T10:12:00.320161+00:00",
+  "dataset": "ESA Collision Avoidance Challenge (kelvins.esa.int)",
+  "dataset_columns": 8,
+  "features": [
+    "miss_distance_m",
+    "relative_velocity_km_s",
+    "sigma_radial_m",
+    "sigma_intrack_m",
+    "sigma_crosstrack_m",
+    "semi_major_axis_km",
+    "inclination_deg",
+    "time_to_tca_hours"
+  ],
+  "target": "3-class risk prioritization (Low/Medium/High) from ESA log10 Pc",
+  "class_thresholds": {
+    "High": 0.0001,
+    "Medium": 1e-06
+  },
+  "leakage_columns_excluded": [
+    "event_id",
+    "mission_id",
+    "risk",
+    "max_risk_estimate",
+    "max_risk_scaling"
+  ],
+  "n_train_samples": 130589,
+  "n_valid_samples": 32045,
+  "n_train_events": 10523,
+  "hyperparameters": {
+    "max_iter": 200,
+    "learning_rate": 0.1,
+    "max_leaf_nodes": 31,
+    "min_samples_leaf": 20,
+    "class_weight": "balanced",
+    "random_state": 42
+  },
+  "validation_accuracy_quick": 0.8117,
+  "evaluation": "see model_metrics.json (from evaluate_model.py)"
+}

@@ -2,4 +2,10 @@
 # The API runs without these packages.
 torch>=2.5.1
 poliastro>=0.17.0
+pandas>=2.2.0
+
+# ML training pipeline dependencies (offline). The API inference only needs
+# scikit-learn + joblib (already in requirements.txt).
+scikit-learn>=1.5.0
+joblib>=1.4.0
 

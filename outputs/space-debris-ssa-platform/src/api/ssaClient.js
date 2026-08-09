@@ -60,6 +60,10 @@ export async function getSmartFilter({ signal } = {}) {
   return getStructured("/api/smart-filter", { signal }, { data: null });
 }
 
+export async function getMlStatus({ signal } = {}) {
+  return getStructured("/api/ml/status", { signal }, { data: null });
+}
+
 export async function getManeuver(eventId, { signal } = {}) {
   if (!eventId) return null;
   const payload = await getStructured(`/api/conjunctions/${encodeURIComponent(eventId)}/maneuver`, { signal }, { data: null });

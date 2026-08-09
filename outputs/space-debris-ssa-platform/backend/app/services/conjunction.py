@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.models import RiskCell, SpaceObject
+from app.services.ai.conjunction_ml import enrich_conjunction, enrich_conjunctions, ml_status_summary
 
 
 RISK_PRIORITY = {
@@ -132,9 +133,15 @@ def build_conjunctions(
             synthetic_cell = _cell_from_objects(a, b, index)
             events.append(_event_from_pair(a, b, synthetic_cell, len(events), now, horizon_hours, index))
 
+    # Sort by priority, then assign stable CJ IDs.
     events.sort(key=lambda item: (-item["priority_score"], -item["probability_of_collision"]))
     for index, event in enumerate(events):
         event["id"] = f"CJ-{index + 1:04d}"
+
+    # Enrich each physics-derived conjunction with the trained ML classifier.
+    # Physics values (Foster Pc, miss distance, covariance) are preserved.
+    events = enrich_conjunctions(events[:limit])
+
     return events[:limit]
 
 
@@ -143,11 +150,24 @@ def build_smart_filter(events: list[dict[str, Any]], total_objects: int) -> dict
     for event in events:
         by_class[event["ai_class"]] = by_class.get(event["ai_class"], 0) + 1
 
-    retained = [event for event in events if event["ai_class"] in {"WATCHLIST", "HIGH"}]
+    # Retention now considers BOTH physics risk and the trained ML risk class.
+    # An event is retained if physics flags it (WATCHLIST/HIGH) OR the ML model
+    # predicts High risk. This means the ML layer can elevate events that pure
+    # physics screening might underweight, and it never silently drops physics.
+    retained = [
+        event
+        for event in events
+        if event["ai_class"] in {"WATCHLIST", "HIGH"}
+        or event.get("ml_risk_class") == "High"
+    ]
     total = len(events)
     reduction = (1 - len(retained) / total) * 100 if total else 0.0
     avg_confidence = sum(event["ai_confidence"] for event in events) / total if total else 0.0
+    ml_confidences = [event.get("ml_confidence") for event in events if event.get("ml_confidence") is not None]
+    avg_ml_confidence = sum(ml_confidences) / len(ml_confidences) if ml_confidences else 0.0
     highest = events[0] if events else None
+    ml_high = sum(1 for event in events if event.get("ml_risk_class") == "High")
+    ml_available = sum(1 for event in events if event.get("ml_status") == "available")
     return {
         "raw_events": total,
         "objects_analyzed": total_objects,
@@ -155,13 +175,20 @@ def build_smart_filter(events: list[dict[str, Any]], total_objects: int) -> dict
         "objects_removed": max(0, total - len(retained)),
         "reduction_pct": round(reduction, 1),
         "avg_confidence_pct": round(avg_confidence, 1),
+        "avg_ml_confidence_pct": round(avg_ml_confidence, 1),
         "by_class": by_class,
         "highest_priority_event": highest,
+        "ml": {
+            "model_available": ml_available > 0,
+            "events_scored_by_ml": ml_available,
+            "high_risk_ml": ml_high,
+            "degraded_count": total - ml_available,
+        },
         "pipeline_stages": [
             {"name": "Raw Data", "count": total_objects, "kept_pct": 100},
             {"name": "Feature Engineering", "count": total, "kept_pct": round(total / max(1, total_objects) * 100, 1)},
             {"name": "Foster 2D Probability", "count": total, "kept_pct": 100},
-            {"name": "AI Classification", "count": total, "kept_pct": 100},
+            {"name": "ML Classification", "count": total, "kept_pct": 100},
             {"name": "Watchlist", "count": len(retained), "kept_pct": round(100 - reduction, 1)},
             {"name": "Action Plan", "count": sum(1 for event in retained if event["risk_level"] in {"High", "Critical"}), "kept_pct": 100},
         ],

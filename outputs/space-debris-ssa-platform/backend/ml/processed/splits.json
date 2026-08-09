@@ -1,0 +1,33 @@
+{
+  "seed": 42,
+  "split_method": "GroupShuffleSplit on event_id",
+  "n_events": 13154,
+  "n_samples": 162634,
+  "n_train_samples": 130589,
+  "n_valid_samples": 32045,
+  "n_train_events": 10523,
+  "n_valid_events": 2631,
+  "features": [
+    "miss_distance_m",
+    "relative_velocity_km_s",
+    "sigma_radial_m",
+    "sigma_intrack_m",
+    "sigma_crosstrack_m",
+    "semi_major_axis_km",
+    "inclination_deg",
+    "time_to_tca_hours"
+  ],
+  "target": "label (3-class: Low/Medium/High from ESA log10 Pc)",
+  "class_thresholds": {
+    "High": 0.0001,
+    "Medium": 1e-06
+  },
+  "leakage_columns_excluded": [
+    "event_id",
+    "mission_id",
+    "risk",
+    "max_risk_estimate",
+    "max_risk_scaling"
+  ],
+  "source_url": "https://kelvins.esa.int/media/public/competitions/collision-avoidance-challenge/train_data.zip"
+}
